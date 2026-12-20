@@ -9,8 +9,6 @@
   sqlite,
   zstd,
   versionCheckHook,
-  copyDesktopItems ? null,
-  makeDesktopItem ? null,
   addDriverRunpath ? null,
   wayland ? null,
   libxkbcommon ? null,
@@ -43,7 +41,7 @@ let
   inherit (lib.trivial) importTOML;
   inherit (stdenv.hostPlatform) isDarwin isLinux;
 
-  changelogVersion = findFirst (m: m != null) null (
+  changelogVersion = findFirst (matched: matched != null) null (
     map (match "## ([0-9]+\\.[0-9]+\\.[0-9]+[^[:space:]]*)") (
       splitString "\n" (readFile ../app/tern/CHANGELOG.md)
     )
@@ -102,10 +100,7 @@ buildRustPackage (finalAttrs: {
     cmake
     pkg-config
   ]
-  ++ optionals isLinux [
-    copyDesktopItems
-    addDriverRunpath
-  ];
+  ++ optional isLinux addDriverRunpath;
 
   buildInputs = [
     oniguruma
@@ -119,6 +114,7 @@ buildRustPackage (finalAttrs: {
 
   # Match tools/build/package-tern.sh release features and macOS tray helper.
   cargoBuildFlags = [
+    "--locked"
     "--package"
     "tern"
     "--bin"
@@ -146,33 +142,17 @@ buildRustPackage (finalAttrs: {
   # Tests require binary fixtures from cdn.stencil.so (`just assets`) and a GPU.
   doCheck = false;
 
-  desktopItems = optional isLinux (makeDesktopItem {
-    name = "so.stencil.tern";
-    desktopName = "Tern";
-    comment = "A native multiplexing terminal on the Stencil engine";
-    exec = "tern";
-    icon = "so.stencil.tern";
-    startupWMClass = "so.stencil.tern";
-    terminal = false;
-    categories = [
-      "System"
-      "TerminalEmulator"
-    ];
-    extraConfig = {
-      X-TerminalArgExec = "-e";
-    };
-  });
-
   postInstall = ''
     mkdir --parents "$out/share/licenses/tern"
     install --mode=644 LICENSE THIRD-PARTY-NOTICES.txt --target-directory="$out/share/licenses/tern"
   ''
+  + optionalString (isLinux && stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+    # Generate desktop entries (launcher, tern:// URL handler, Open With, XFCE helper)
+    # and hicolor PNG icons from Tern's own Linux associations logic.
+    XDG_DATA_HOME="$out/share" XDG_DATA_DIRS="" XDG_CONFIG_HOME="$TMPDIR/config" PATH="" \
+      "$out/bin/tern" register
+  ''
   + optionalString isLinux ''
-    for size in 16 32 48 64 128 256 512; do
-      mkdir --parents "$out/share/icons/hicolor/''${size}x''${size}/apps"
-      install --mode=644 "app/tern/assets/icon/png/tern-$size.png" \
-        "$out/share/icons/hicolor/''${size}x''${size}/apps/so.stencil.tern.png"
-    done
     mkdir --parents "$out/share/icons/hicolor/scalable/apps"
     install --mode=644 app/tern/assets/icon/tern.svg \
       "$out/share/icons/hicolor/scalable/apps/so.stencil.tern.svg"

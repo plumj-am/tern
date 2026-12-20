@@ -16,10 +16,11 @@
       fenix,
     }:
     let
+      inherit (nixpkgs.lib.asserts) assertMsg;
       inherit (nixpkgs.lib.attrsets) genAttrs optionalAttrs;
       inherit (nixpkgs.lib.lists) map optional;
+      inherit (nixpkgs.lib.strings) makeLibraryPath removePrefix;
       inherit (nixpkgs.lib.trivial) importTOML;
-      inherit (nixpkgs.lib.strings) makeLibraryPath;
 
       # x86_64-darwin was dropped in nixpkgs 26.11.
       systems = [
@@ -31,14 +32,22 @@
       forAllSystems = genAttrs systems;
 
       rustToolchain = (importTOML ./rust-toolchain.toml).toolchain;
+      # Refresh after bumping rust-toolchain.toml:
+      #   nix store prefetch-file https://static.rust-lang.org/dist/<date>/channel-rust-nightly.toml
       rustToolchainSha256 = "sha256-i0mrkMQ/hhONEe83hn/WkifA3/fNcY1UsOrEBGQjjR8=";
 
       toolchainOf =
         toolchainSet:
-        toolchainSet.fromToolchainName {
-          name = rustToolchain.channel;
-          sha256 = rustToolchainSha256;
-        };
+        let
+          toolchain = toolchainSet.fromToolchainName {
+            name = rustToolchain.channel;
+            sha256 = rustToolchainSha256;
+          };
+          expectedDate = removePrefix "nightly-" rustToolchain.channel;
+        in
+        assert assertMsg (expectedDate == rustToolchain.channel || toolchain.manifest.date == expectedDate)
+          "flake.nix: rustToolchainSha256 resolved ${toolchain.manifest.date}, expected ${expectedDate} for ${rustToolchain.channel}; refresh rustToolchainSha256";
+        toolchain;
 
       mkTern =
         pkgs:
